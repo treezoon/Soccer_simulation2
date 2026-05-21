@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultimate Live Accumulator Arena</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --card-dark: #1e293b;
+            --accent-green: #10b981;
+            --text-light: #f8fafc;
+            --bet-gold: #f59e0b;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            margin: 0;
+            padding: 10px;
+        }
+
+        header {
+            background-color: var(--card-dark);
+            padding: 15px;
+            border-radius: 12px;
+            text-align: center;
+            margin-bottom: 15px;
+            border-bottom: 4px solid var(--accent-green);
+        }
+
+        .balance-container {
+            font-size: 1.3rem;
+            color: var(--bet-gold);
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        #countdown-bar {
+            color: #ef4444;
+            font-weight: bold;
+        }
+
+        .main-layout {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .match-card {
+            background: var(--card-dark);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+
+        .match-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin-bottom: 8px;
+        }
+
+        .scoreboard {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 12px;
+        }
+
+        /* 2D Mini Radar Pitch Layout */
+        .radar-pitch {
+            position: relative;
+            height: 45px;
+            background: #065f46;
+            border: 2px solid #34d399;
+            border-radius: 6px;
+            margin-bottom: 12px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .center-line {
+            position: absolute;
+            left: 50%;
+            height: 100%;
+            width: 2px;
+            background: rgba(255,255,255,0.4);
+        }
+        .ball-node {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #fff;
+            border-radius: 50%;
+            transition: left 0.6s ease-in-out;
+            box-shadow: 0 0 8px #fff;
+        }
+        .attack-arrow {
+            position: absolute;
+            font-size: 1.5rem;
+            color: rgba(245, 158, 11, 0.7);
+            display: none;
+        }
+
+        /* Betting Markets Layout */
+        .market-section {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .market-title {
+            grid-column: span 3;
+            font-size: 0.8rem;
+            color: #a7f3d0;
+            margin-top: 4px;
+        }
+        .odds-btn {
+            background: #334155;
+            border: none;
+            color: #fff;
+            padding: 8px 4px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .odds-btn:hover { background: #475569; }
+        .odds-btn.selected {
+            background: var(--bet-gold);
+            color: #000;
+            font-weight: bold;
+        }
+
+        /* Bet Slip Drawer Styles */
+        .betslip-drawer {
+            background: var(--card-dark);
+            border-radius: 12px;
+            padding: 15px;
+            border: 2px solid #475569;
+        }
+        .slip-item {
+            background: #334155;
+            padding: 8px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+        }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .input-group input {
+            flex: 1;
+            padding: 8px;
+            border-radius: 6px;
+            border: none;
+        }
+        .action-btn {
+            width: 100%;
+            background: var(--accent-green);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 1rem;
+            margin-top: 10px;
+            cursor: pointer;
+        }
+
+        /* Live Commentary Container */
+        .ticker-box {
+            background: #020617;
+            border-radius: 6px;
+            padding: 8px;
+            max-height: 60px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+            color: #cbd5e1;
+        }
+
+        /* History Tickets */
+        .history-section {
+            margin-top: 15px;
+            background: var(--card-dark);
+            border-radius: 12px;
+            padding: 15px;
+        }
+        .ticket-card {
+            background: #1e293b;
+            border: 1px solid #475569;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h2>🏆 Multi-League Accumulator</h2>
+        <div class="balance-container">Wallet: $<span id="wallet-balance">100.00</span></div>
+        <div id="status-message">Connecting to Match Engine...</div>
+        <div id="countdown-bar"></div>
+    </header>
+
+    <div class="main-layout">
+        <div id="matches-container"></div>
+
+        <div class="betslip-drawer">
+            <h3>📝 Accumulator Bet Slip</h3>
+            <div id="slip-legs-container">
+                <p style="color:#94a3b8; font-size: 0.9rem;">Tap odds buttons on any matches to accumulate selections!</p>
+            </div>
+            <div id="slip-summary" style="margin-top: 10px; font-weight: bold; display: none;">
+                Total Acca Odds: <span id="total-odds" style="color:var(--bet-gold);">1.00</span>
+            </div>
+            <div class="input-group">
+                <input type="number" id="stake-amount" placeholder="Enter Stake ($)" min="1">
+            </div>
+            <button class="action-btn" onclick="placeAccumulator()">Lock In Accumulator</button>
+        </div>
+
+        <div class="history-section">
+            <h3>📜 Active & Past Tickets</h3>
+            <div id="tickets-history">No tickets submitted yet.</div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let clientWallet = 100.00;
+        let currentMatches = [];
+        let selectedSelections = []; // Holds items like { matchId, market, prediction, odds, teams }
+        let placedTickets = [];
+
+        socket.on('init', (data) => {
+            updateDashboard(data.matches, data.minute);
+            handleSystemStatus(data.isMatchRunning, data.countdown);
+        });
+
+        socket.on('match-started', (matches) => {
+            selectedSelections = [];
+            renderSlip();
+            updateDashboard(matches, 0);
+            document.getElementById('status-message').innerText = "⚽ Matches are LIVE!";
+            document.getElementById('countdown-bar').innerText = "";
+        });
+
+        socket.on('match-update', (data) => {
+            updateDashboard(data.matches, data.minute);
+            document.getElementById('status-message').innerText = `⏱️ Live Match Action: ${data.minute}'`;
+        });
+
+        socket.on('match-ended', (finalMatches) => {
+            currentMatches = finalMatches;
+            document.getElementById('status-message').innerText = "🏁 Matches Finished! Settling slips...";
+            settleAllTickets(finalMatches);
+        });
+
+        socket.on('countdown', (seconds) => {
+            document.getElementById('status-message').innerText = "⏱️ Accepting selections for next round...";
+            document.getElementById('countdown-bar').innerText = `Next kickoff in: ${seconds}s`;
+        });
+
+        function handleSystemStatus(running, count) {
+            if (running) {
+                document.getElementById('status-message').innerText = "⚽ Live Matches in Progress...";
+            } else {
+                document.getElementById('status-message').innerText = "⏱️ Accepting selections for next round...";
+                document.getElementById('countdown-bar').innerText = `Next kickoff in: ${count}s`;
+            }
+        }
+
+        function updateDashboard(matches, minute) {
+            currentMatches = matches;
+            const container = document.getElementById('matches-container');
+            container.innerHTML = '';
+
+            matches.forEach(match => {
+                const card = document.createElement('div');
+                card.className = 'match-card';
+
+                // Handle active 2D Radar Arrow directions
+                let arrowDisplay = 'none';
+                let arrowStyle = '';
+                if(match.radar.attackingTeam === 'home') {
+                    arrowDisplay = 'block';
+                    arrowStyle = 'right: 20%; transform: rotate(0deg);';
+                } else if(match.radar.attackingTeam === 'away') {
+                    arrowDisplay = 'block';
+                    arrowStyle = 'left: 20%; transform: rotate(180deg);';
+                }
+
+                // Compile commentary text logs
+                const eventLogs = match.events.slice(0,2).join('<br>') || "Teams scouting each other out in midfield...";
+
+                card.innerHTML = `
+                    <div class="match-header">
+                        <span>${match.league}</span>
+                        <span style="color: var(--accent-green); font-weight:bold;">${minute}'</span>
+                    </div>
+                    <div class="scoreboard">
+                        <span>${match.home}</span>
+                        <span style="background:#020617; padding:4px 10px; border-radius:4px;">${match.homeScore} - ${match.awayScore}</span>
+                        <span>${match.away}</span>
+                    </div>
+
+                    <div class="radar-pitch">
+                        <div class="center-line"></div>
+                        <div class="attack-arrow" style="${arrowStyle} display: ${arrowDisplay};">➔</div>
+                        <div class="ball-node" style="left: ${match.radar.ballX}%;"></div>
+                    </div>
+
+                    <div class="ticker-box">${eventLogs}</div>
+
+                    <div class="market-section">
+                        <div class="market-title">Full Time Result (1X2)</div>
+                        <button class="odds-btn ${checkActiveSelection(match.id, '1X2', '1')}" onclick="toggleSelection('${match.id}', '1X2', '1', ${match.odds['1']})"><span>1</span><strong>${match.odds['1']}</strong></button>
+                        <button class="odds-btn ${checkActiveSelection(match.id, '1X2', 'X')}" onclick="toggleSelection('${match.id}', '1X2', 'X', ${match.odds['X']})"><span>X</span><strong>${match.odds['X']}</strong></button>
+                        <button class="odds-btn ${checkActiveSelection(match.id, '1X2', '2')}" onclick="toggleSelection('${match.id}', '1X2', '2', ${match.odds['2']})"><span>2</span><strong>${match.odds['2']}</strong></button>
+                    </div>
+
+                    <div class="market-section">
+                        <div class="market-title">Double Chance</div>
+                        <button class="odds-btn ${checkActiveSelection(match.id, 'DC', '1X')}" onclick="toggleSelection('${match.id}', 'DC', '1X', ${match.odds['1X']})"><span>1X</span><strong>${match.odds['1X']}</strong></button>
+                        <button class="odds-btn ${checkActiveSelection(match.id, 'DC', '12')}" onclick="toggleSelection('${match.id}', 'DC', '12', ${match.odds['12']})"><span>12</span><strong>${match.odds['12']}</strong></button>
+                        <button class="odds-btn ${checkActiveSelection(match.id, 'DC', 'X2')}" onclick="toggleSelection('${match.id}', 'DC', 'X2', ${match.odds['X2']})"><span>X2</span><strong>${match.odds['X2']}</strong></button>
+                    </div>
+
+                    <div class="market-section">
+                        <div class="market-title">Total Goals (Over/Under 2.5)</div>
+                        <button class="odds-btn ${checkActiveSelection(match.id, 'OU', 'O2.5')}" onclick="toggleSelection('${match.id}', 'OU', 'O2.5', ${match.odds['O2.5']})"><span>Over 2.5</span><strong>${match.odds['O2.5']}</strong></button>
+                        <div class="odds-btn" style="background:transparent; cursor:default;"></div>
+                        <button class="odds-btn ${checkActiveSelection(match.id, 'OU', 'U2.5')}" onclick="toggleSelection('${match.id}', 'OU', 'U2.5', ${match.odds['U2.5']})"><span>Under 2.5</span><strong>${match.odds['U2.5']}</strong></button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function checkActiveSelection(matchId, market, prediction) {
+            const index = selectedSelections.findIndex(s => s.matchId === matchId && s.market === market && s.prediction === prediction);
+            return index > -1 ? 'selected' : '';
+        }
+
+        function toggleSelection(matchId, market, prediction, odds) {
+            const match = currentMatches.find(m => m.id === matchId);
+            
+            // Remove selection if matched exactly
+            const existingIndex = selectedSelections.findIndex(s => s.matchId === matchId && s.market === market && s.prediction === prediction);
+            if (existingIndex > -1) {
+                selectedSelections.splice(existingIndex, 1);
+            } else {
+                // Clear out existing predictions for the *same market on same match* so they don't conflict
+                const cleanIndex = selectedSelections.findIndex(s => s.matchId === matchId && s.market === market);
+                if(cleanIndex > -1) selectedSelections.splice(cleanIndex, 1);
+
+                selectedSelections.push({
+                    matchId,
+                    market,
+                    prediction,
+                    odds,
+                    title: `${match.home} vs ${match.away}`
+                });
+            }
+            renderSlip();
+            updateDashboard(currentMatches, currentMatches[0].radar.ballX !== 50 ? "" : "0");
+        }
+
+        function renderSlip() {
+            const container = document.getElementById('slip-legs-container');
+            const summaryDiv = document.getElementById('slip-summary');
+            const totalOddsSpan = document.getElementById('total-odds');
+
+            if (selectedSelections.length === 0) {
+                container.innerHTML = '<p style="color:#94a3b8; font-size: 0.9rem;">Tap odds buttons on any matches to accumulate selections!</p>';
+                summaryDiv.style.display = 'none';
+                return;
+            }
+
+            container.innerHTML = '';
+            let totalOdds = 1.00;
+            
+            selectedSelections.forEach(leg => {
+                totalOdds *= leg.odds;
+                const div = document.createElement('div');
+                div.className = 'slip-item';
+                div.innerHTML = `
+                    <div>
+                        <strong>${leg.title}</strong><br>
+                        <span style="color:#a7f3d0;">Market: ${leg.market} | Pick: ${leg.prediction}</span>
+                    </div>
+                    <div style="color:var(--bet-gold); font-weight:bold;">@${leg.odds}</div>
+                `;
+                container.appendChild(div);
+            });
+
+            summaryDiv.style.display = 'block';
+            totalOddsSpan.innerText = totalOdds.toFixed(2);
+        }
+
+        function placeAccumulator() {
+            if (selectedSelections.length === 0) return alert('Select at least one match market first!');
+            const stakeInput = document.getElementById('stake-amount');
+            const stake = parseFloat(stakeInput.value);
+
+            if (isNaN(stake) || stake <= 0) return alert('Please enter a valid stake amount.');
+            if (stake > clientWallet) return alert('Insufficient funds in your simulation wallet.');
+
+            clientWallet -= stake;
+            document.getElementById('wallet-balance').innerText = clientWallet.toFixed(2);
+
+            let totalOdds = 1.00;
+            selectedSelections.forEach(s => totalOdds *= s.odds);
+
+            const newTicket = {
+                id: 'ACC-' + Math.floor(Math.random() * 9000 + 1000),
+                legs: [...selectedSelections],
+                stake: stake,
+                totalOdds: totalOdds,
+                potentialPayout: stake * totalOdds,
+                status: 'PENDING'
+            };
+
+            placedTickets.unshift(newTicket);
+            selectedSelections = [];
+            stakeInput.value = '';
+            renderSlip();
+            renderHistory();
+            updateDashboard(currentMatches, "");
+        }
+
+        function settleAllTickets(finalMatches) {
+            placedTickets.forEach(ticket => {
+                if (ticket.status !== 'PENDING') return;
+
+                let ticketWon = true;
+
+                ticket.legs.forEach(leg => {
+                    const match = finalMatches.find(m => m.id === leg.matchId);
+                    const totalGoals = match.homeScore + match.awayScore;
+                    let legWon = false;
+
+                    // 1X2 Market Rules
+                    if (leg.market === '1X2') {
+                        if (leg.prediction === '1' && match.homeScore > match.awayScore) legWon = true;
+                        if (leg.prediction === 'X' && match.homeScore === match.awayScore) legWon = true;
+                        if (leg.prediction === '2' && match.awayScore > match.homeScore) legWon = true;
+                    }
+                    // Double Chance Rules
+                    else if (leg.market === 'DC') {
+                        if (leg.prediction === '1X' && match.homeScore >= match.awayScore) legWon = true;
+                        if (leg.prediction === '12' && match.homeScore !== match.awayScore) legWon = true;
+                        if (leg.prediction === 'X2' && match.awayScore >= match.homeScore) legWon = true;
+                    }
+                    // Over / Under 2.5 Goals Rules
+                    else if (leg.market === 'OU') {
+                        if (leg.prediction === 'O2.5' && totalGoals > 2.5) legWon = true;
+                        if (leg.prediction === 'U2.5' && totalGoals < 2.5) legWon = true;
+                    }
+
+                    if (!legWon) ticketWon = false;
+                });
+
+                if (ticketWon) {
+                    ticket.status = 'WON';
+                    clientWallet += ticket.potentialPayout;
+                } else {
+                    ticket.status = 'LOST';
+                }
+            });
+
+            document.getElementById('wallet-balance').innerText = clientWallet.toFixed(2);
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const container = document.getElementById('tickets-history');
+            if (placedTickets.length === 0) {
+                container.innerHTML = 'No tickets submitted yet.';
+                return;
+            }
+
+            container.innerHTML = '';
+            placedTickets.forEach(t => {
+                let statusColor = '#f59e0b';
+                if (t.status === 'WON') statusColor = '#10b981';
+                if (t.status === 'LOST') statusColor = '#ef4444';
+
+                const div = document.createElement('div');
+                div.className = 'ticket-card';
+                div.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                        <strong>ID: ${t.id}</strong>
+                        <span style="color:${statusColor}; font-weight:bold;">${t.status}</span>
+                    </div>
+                    <div style="font-size:0.8rem; color:#94a3b8; margin-bottom:6px;">
+                        Legs Combined: ${t.legs.length} | Odds: @${t.totalOdds.toFixed(2)}
+                    </div>
+                    <div style="display:flex; justify-content:space-between;">
+                        <span>Stake: $${t.stake.toFixed(2)}</span>
+                        <span style="color:#a7f3d0;">Payout: $${t.potentialPayout.toFixed(2)}</span>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+    </script>
+</body>
+</html>
